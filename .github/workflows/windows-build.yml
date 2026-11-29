@@ -191,6 +191,8 @@ jobs:
           }
           Copy-Item C:\v\installed\x64-windows\bin\*.dll $stage
           Copy-Item C:\dovi\bin\*.dll $stage
+          # The update-manifest check links the runner's shared OpenSSL (found at configure).
+          Copy-Item "$env:ProgramFiles\OpenSSL\bin\libcrypto-3-x64.dll" $stage
           $savedPath = $env:PATH
           try {
             $env:PATH = "$env:QT_ROOT_DIR\bin;$env:SystemRoot\System32;$env:SystemRoot"
@@ -214,6 +216,20 @@ jobs:
             }
           }
           Copy-Item "$env:VCToolsRedistDir\x64\Microsoft.VC143.CRT\*.dll" $stage
+          # Every load-time (not delay-load) import of the top-level binaries must ship or be a system DLL.
+          $missing = foreach ($bin in Get-ChildItem $stage -File | Where-Object Extension -in '.exe', '.dll') {
+            $section = $false
+            foreach ($line in (dumpbin /nologo /dependents $bin.FullName)) {
+              if ($line -match 'has the following dependencies') { $section = $true; continue }
+              if ($line -match 'delay load dependencies|^\s*Summary') { $section = $false; continue }
+              if ($section -and $line -match '^\s+(\S+\.dll)\s*$') {
+                $dll = $Matches[1]
+                if ($dll -match '^(api|ext)-ms-') { continue }
+                if (!(Test-Path (Join-Path $stage $dll)) -and !(Test-Path (Join-Path "$env:SystemRoot\System32" $dll))) { "$($bin.Name) -> $dll" }
+              }
+            }
+          }
+          if ($missing) { throw "Unresolved imports in CI stage:`n$($missing -join "`n")" }
           foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'README_EN.md') { Copy-Item $f $stage }
           @'
           Veyra Windows CI build for development testing.
