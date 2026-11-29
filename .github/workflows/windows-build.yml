@@ -160,6 +160,10 @@ jobs:
             -DVEYRA_LIBDOVI_ROOT=C:/dovi `
             "-DVEYRA_CUDA_DRIVER_INCLUDE_DIR=$env:CUDA_DRIVER_INCLUDE" `
             "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+          if (-not (Select-String -Path C:\b\build.ninja -SimpleMatch 'VEYRA_HAVE_CUDA_DRIVER_HEADERS' -Quiet)) {
+            throw 'native VFG disabled: cuda.h was not picked up'
+          }
+          'native VFG: VEYRA_HAVE_CUDA_DRIVER_HEADERS is defined'
 
       - name: Build veyra_qml_ui, virtual camera and shaders
         run: |
@@ -190,7 +194,8 @@ jobs:
           $savedPath = $env:PATH
           try {
             $env:PATH = "$env:QT_ROOT_DIR\bin;$env:SystemRoot\System32;$env:SystemRoot"
-            & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --qmldir qml --no-translations `
+            # The runner's Windows SDK DXC must not be shipped (see the forbidden-DLL check below).
+            & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --qmldir qml --no-translations --no-system-dxc-compiler `
               --skip-plugin-types qmltooling,generic "$stage\veyra_qml_ui.exe"
             if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
           } finally {
